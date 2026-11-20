@@ -34,7 +34,7 @@ FORMATOS = [                   # ex.: 'png', 'svg', 'pdf'
 ]
 DPI = 300
 MOSTRAR_TITULO = True
-MOSTRAR_MODELO = True          # curvas pontilhadas do modelo A N^-p + c(N) kappa
+MOSTRAR_MODELO = False         # curvas pontilhadas do modelo A N^-p + c(N) kappa
 
 # Estilo LaTeX sem text.usetex (o PNG exigiria o dvipng, que nao esta instalado):
 # matematica em Computer Modern via mathtext e texto em Latin Modern Roman.
@@ -47,7 +47,7 @@ RC = {
     'axes.unicode_minus': False,
     'axes.formatter.use_mathtext': True,
     'svg.fonttype': 'path',
-    'lines.linewidth': 1.2,
+    'lines.linewidth': .9,
     'xtick.direction': 'in', 'ytick.direction': 'in',
     'xtick.top': True, 'ytick.right': True,
     'legend.frameon': False,
@@ -57,8 +57,18 @@ FONTES_EXTRA = '/usr/share/texmf/fonts/opentype/public/lm/lmroman10-*.otf'
 # Paleta (Mathematica ColorData[97], como em infidelidade/)
 CORES = ['#5E81B5', '#E19C24', '#8FB032', '#EB6235', '#8778B3', '#C56E1A', '#5D9EC7']
 COR_IDEAL = 'black'
-MS = 3.5
-LEGENDA_FS = 8
+MS = 1.2                      # tamanho dos marcadores
+TITULO_FS = 9                  # fonte do titulo
+MOSTRAR_AJUSTE = True          # reta tracejada do ajuste ideal A N^-p (fig. I1)
+
+# Estilo de cada tipo de curva (argumentos de ax.loglog; a cor vem de CORES/COR_IDEAL)
+ESTILO_IDEAL = dict(fmt='o', ms=MS)                               # pontos de kappa = 0
+ESTILO_AJUSTE = dict(fmt='--', lw=0.8)                            # ajuste A N^-p
+ESTILO_CURVA = dict(fmt='o-', ms=MS, mfc='white', lw=.8)         # curvas com oscilador
+ESTILO_MODELO = dict(fmt=':', lw=0.8)                             # modelo (se MOSTRAR_MODELO)
+
+# Legenda (argumentos de ax.legend)
+LEGENDA = dict(fontsize=8, loc='lower left', ncol=2)
 XLABEL_N = r'Número de sítios de interação ($N$)'
 YLABEL_INF = r'Infidelidade ($1-\bar F_{\max}$)'
 
@@ -98,7 +108,7 @@ def _salvar(fig, k):
 
 def _titulo(ax, texto):
     if MOSTRAR_TITULO:
-        ax.set_title(texto, fontsize=9)
+        ax.set_title(texto, fontsize=TITULO_FS)
 
 
 def ajuste(N, y, faixa):
@@ -106,6 +116,18 @@ def ajuste(N, y, faixa):
     m = (N >= faixa[0]) & (N <= faixa[1])
     a, b = np.polyfit(np.log(N[m]), np.log(y[m]), 1)
     return np.exp(b), -a
+
+
+def _params(d):
+    """Parametros usados no calculo (ver calcular_infidelidade_N.py)."""
+    return (fr'$\omega_c=\Delta=0$, $\omega_b\to0$ (regime lento), '
+            fr'$\gamma={float(d["gam"]):g}$, $\sigma=\sigma_{{\rm ót}}(N,\kappa)$, $M={int(d["M"])}$')
+
+
+def _plot(ax, x, y, estilo, **kw):
+    """ax.loglog com um dos dicionarios ESTILO_* (a chave 'fmt' e o formato posicional)."""
+    e = dict(estilo)
+    ax.loglog(x, y, e.pop('fmt'), **e, **kw)
 
 
 def _rot_k(k):
@@ -138,19 +160,18 @@ def fig1(plt, d):
     NS, K = d['NS'], d['KAPS']
     A, p = ajuste(NS, 1 - d['F0'], FAIXA_AJUSTE)
     fig, ax = plt.subplots(figsize=FIGSIZE[1])
-    ax.loglog(NS, 1 - d['F0'], 'o', color=COR_IDEAL, ms=MS, label=r'$\kappa=0$')
-    ax.loglog(NS, A * NS ** -p, '--', color=COR_IDEAL, lw=0.8, label=fr'${A:.3f}\,N^{{-{p:.2f}}}$')
+    _plot(ax, NS, 1 - d['F0'], ESTILO_IDEAL, color=COR_IDEAL, label=r'$\kappa=0$')
+    if MOSTRAR_AJUSTE:
+        _plot(ax, NS, A * NS ** -p, ESTILO_AJUSTE, color=COR_IDEAL, label=fr'${A:.3f}\,N^{{-{p:.2f}}}$')
     for c, kf in zip(CORES, KAPS_FIXOS):
         j = int(np.argmin(abs(np.log(K + 1e-300) - np.log(kf))))
         y = 1 - d['F_grade'][:, j]
-        ax.loglog(NS, y, 'o-', color=c, ms=MS, mfc='white', lw=1.0, label=_rot_k(K[j]))
-        i = int(np.argmin(y))
-        ax.loglog(NS[i], y[i], '*', color=c, ms=10, mec='k', mew=0.4)
+        _plot(ax, NS, y, ESTILO_CURVA, color=c, label=_rot_k(K[j]))
         if MOSTRAR_MODELO:
-            ax.loglog(NS, 1 - d['F0'] + d['c'] * K[j], ':', color=c, lw=0.9)
+            _plot(ax, NS, 1 - d['F0'] + d['c'] * K[j], ESTILO_MODELO, color=c)
     ax.set_xlabel(XLABEL_N); ax.set_ylabel(YLABEL_INF)
-    ax.legend(fontsize=LEGENDA_FS, loc='lower left', ncol=2)
-    _titulo(ax, r'$\kappa$ fixo: estrela $=$ $N$ ótimo; pontilhado: $1-\bar F_0+c(N)\kappa$')
+    ax.legend(**LEGENDA)
+    _titulo(ax, r'$\kappa=(4g/\gamma)^2(2\bar n+1)$ fixo' + '\n' + _params(d))
     return fig
 
 
@@ -158,14 +179,14 @@ def fig2(plt, d):
     NS, al, k0 = d['NS'], d['ALPHAS'], float(d['KAPPA0'])
     A, p = ajuste(NS, 1 - d['F0'], FAIXA_AJUSTE)
     fig, ax = plt.subplots(figsize=FIGSIZE[2])
-    ax.loglog(NS, 1 - d['F0'], 'o', color=COR_IDEAL, ms=MS, label=r'$\kappa=0$')
+    _plot(ax, NS, 1 - d['F0'], ESTILO_IDEAL, color=COR_IDEAL, label=r'$\kappa=0$')
     for c, a, F in zip(CORES, al, d['F_alpha']):
-        ax.loglog(NS, 1 - F, 'o-', color=c, ms=MS, mfc='white', lw=1.0, label=fr'$\alpha={a:g}$')
+        _plot(ax, NS, 1 - F, ESTILO_CURVA, color=c, label=fr'$\alpha={a:g}$')
         if MOSTRAR_MODELO:
-            ax.loglog(NS, 1 - d['F0'] + d['c'] * k0 * NS ** -a, ':', color=c, lw=0.9)
+            _plot(ax, NS, 1 - d['F0'] + d['c'] * k0 * NS ** -a, ESTILO_MODELO, color=c)
     ax.set_xlabel(XLABEL_N); ax.set_ylabel(YLABEL_INF)
-    ax.legend(fontsize=LEGENDA_FS, loc='lower left', ncol=2)
-    _titulo(ax, fr'$\kappa=\kappa_0 N^{{-\alpha}}$, $\kappa_0={k0:g}$; ideal: $p={p:.2f}$')
+    ax.legend(**LEGENDA)
+    _titulo(ax, fr'$\kappa=\kappa_0 N^{{-\alpha}}$, $\kappa_0={k0:g}$; ideal: $p={p:.2f}$' + '\n' + _params(d))
     return fig
 
 
@@ -183,7 +204,7 @@ def fig2(plt, d):
 #     ax.axhline(0, color='#BBBBBB', lw=0.6)
 #     ax.set_xlabel(r'$\alpha$  ($\kappa=\kappa_0 N^{-\alpha}$)')
 #     ax.set_ylabel(r'expoente efetivo $p_{\rm ef}$  ($1-\bar F\propto N^{-p_{\rm ef}}$)')
-#     ax.legend(fontsize=LEGENDA_FS, loc='lower right')
+#     ax.legend(fontsize=LEGENDA['fontsize'], loc='lower right')
 #     _titulo(ax, fr'ajuste em $N\in[{FAIXA_PEFF[0]},{FAIXA_PEFF[1]}]$; tracejado: ideal $p={p:.2f}$')
 #     return fig
 
@@ -208,7 +229,7 @@ def fig2(plt, d):
 #                                                            lambda g, f=fator: f * (4 * g) ** 2))
 #         sec.set_ylabel(fr'$g^*/\gamma$ ($\bar n={nb}$)', fontsize=8)
 #         sec.tick_params(labelsize=7)
-#     ax.legend(fontsize=LEGENDA_FS, loc='lower left')
+#     ax.legend(fontsize=LEGENDA['fontsize'], loc='lower left')
 #     _titulo(ax, fr'$\kappa^*$: oscilador $=$ {RAZAO_TOL:g}$\times$ a infidelidade ideal; '
 #                 fr'ajuste $\kappa^*\approx{B:.2f}\,N^{{-{q:.2f}}}$')
 #     return fig
