@@ -125,7 +125,10 @@ def ajuste(N, y, faixa):
     return np.exp(b), -a
 
 
-NOME_REGIME = {'rapido': 'rápido', 'intermediario': 'intermediário', 'lento': 'lento'}
+NOME_REGIME = {'rapido': 'rápido', 'intermediario': 'intermediário', 'lento': 'lento',
+               'rapido_wc01': 'rápido', 'rapido_wc2': 'rápido',
+               'intermediario_wc01': 'intermediário', 'intermediario_wc2': 'intermediário',
+               'lento_wc01': 'lento', 'lento_wc2': 'lento'}
 
 
 FREQUENCIAS = None             # texto das frequencias (Delta, omega_c, omega_id) no titulo; definido
@@ -284,8 +287,11 @@ FIGS = {1: fig1}
 # FIGS = {1: fig1, 2: fig2, 3: fig3, 4: fig4, 5: fig5}
 
 
-def _conferir(d, delta, omega0):
+def _conferir(d, delta, omega0, fator_c=1.0):
     """Confere se o .npz foi calculado com as frequencias pedidas pelo plotar_{regime}.py."""
+    fc = float(d['FATOR_C']) if 'FATOR_C' in d else 1.0
+    if fc != fator_c:
+        sys.exit(f"o .npz tem FATOR_C = {fc:g}; o plot pede FATOR_C = {fator_c:g}")
     if delta is None:
         return
     if bool(d['CALIBRAR_POLARON']):
@@ -301,7 +307,7 @@ def _conferir(d, delta, omega0):
         sys.exit(f"o .npz tem Delta = {dd:g}, omega0 = {w0:g}; o plot pede Delta = {delta:g}, omega0 = {omega0:g}")
 
 
-def main(regime, frequencias=None, delta=None, omega0=0.0):
+def main(regime, frequencias=None, delta=None, omega0=0.0, fator_c=1.0):
     """frequencias: texto de Delta, omega_c, omega_id no titulo (None: usa o .npz).
     delta, omega0: valores usados no calculo, conferidos contra o .npz."""
     global REGIME, NBAR, FREQUENCIAS
@@ -316,7 +322,7 @@ def main(regime, frequencias=None, delta=None, omega0=0.0):
     if not os.path.exists(DADOS):
         sys.exit(f"{DADOS} nao existe: rode antes  python calcular_{regime}.py --nbar {NBAR:g}")
     d = dict(np.load(DADOS))
-    _conferir(d, delta, omega0)
+    _conferir(d, delta, omega0, fator_c)
     plt = _plt(a.show)
     A, p = ajuste(d['NS'], 1 - d['F0'], FAIXA_AJUSTE)
     print(f"ideal: 1-F = {A:.3f} N^-{p:.3f}  (BC, chi->inf: 0.537 N^-1.61)")

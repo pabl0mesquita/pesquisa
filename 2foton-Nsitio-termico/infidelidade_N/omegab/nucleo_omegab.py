@@ -125,6 +125,7 @@ NBAR = 0.0               # ocupacao termica media de cada oscilador
 CALIBRAR_POLARON = True  # True: Delta_atomo = 4 g^2/omega_b (ZPL em 0). False: Delta_atomo = DELTA
 DELTA = 0.0              # Delta_atomo (linha nua) quando CALIBRAR_POLARON = False
 OMEGA0 = 0.0             # dessintonia do pacote em relacao a ZPL: omega_c = Delta_atomo - 4g^2/omega_b + OMEGA0
+FATOR_C = 1.0            # omega_c = Delta_atomo - FATOR_C * 4g^2/omega_b + OMEGA0 (1: pacote na ZPL; omega_id nao muda)
 INELASTICO = True        # True: Eq. (N24) com os termos m != n (um quantum trocado; pares com
                          #       sum D = 0 se algum n > 0). False: so m = n (oscilador rapido)
 
@@ -162,13 +163,16 @@ def _nome(base):
     return f'{base}_wb{WB:g}_nbar{NBAR:g}.npz'
 
 
-def configurar(regime, wb_nominal, wb_modelo, inelastico=True, calibrar_polaron=True, delta=0.0, omega0=0.0):
+def configurar(regime, wb_nominal, wb_modelo, inelastico=True, calibrar_polaron=True, delta=0.0, omega0=0.0,
+               fator_c=1.0):
     """Define o regime. wb_modelo = 0 usa o limite estatico (lento).
     calibrar_polaron=True: Delta_atomo = 4g^2/omega_b; False: Delta_atomo = delta.
-    omega0: dessintonia do pacote em relacao a linha de fonon zero."""
-    global REGIME, WB_NOMINAL, WB, INELASTICO, CALIBRAR_POLARON, DELTA, OMEGA0
+    omega0: dessintonia do pacote em relacao a linha de fonon zero.
+    fator_c: omega_c = Delta_atomo - fator_c * 4g^2/omega_b + omega0 (omega_id fica na ZPL)."""
+    global REGIME, WB_NOMINAL, WB, INELASTICO, CALIBRAR_POLARON, DELTA, OMEGA0, FATOR_C
     REGIME, WB_NOMINAL, WB, INELASTICO = regime, float(wb_nominal), float(wb_modelo), inelastico
     CALIBRAR_POLARON, DELTA, OMEGA0 = bool(calibrar_polaron), float(delta), float(omega0)
+    FATOR_C = float(fator_c)
 
 
 # =====================================================================
@@ -194,8 +198,9 @@ def delta0(kap):
 
 
 def omega_c(kap):
-    """Centro do pacote de entrada: omega_c = Delta_0 + OMEGA0."""
-    return delta0(kap) + OMEGA0
+    """Centro do pacote de entrada: omega_c = Delta_atomo - FATOR_C * 4g^2/omega_b + OMEGA0
+    (= Delta_0 + OMEGA0 para FATOR_C = 1)."""
+    return delta_atomo(kap) - FATOR_C * polaron(kap) + OMEGA0
 
 
 def omega_id(kap):
@@ -825,13 +830,14 @@ def _etapa(pool, nome, pares, desc):
                 and bool(r['CALIBRAR_POLARON']) == CALIBRAR_POLARON
                 and (float(r['DELTA']) if 'DELTA' in r.files else 0.0) == DELTA      # arquivos antigos: 0
                 and (float(r['OMEGA0']) if 'OMEGA0' in r.files else 0.0) == OMEGA0
+                and (float(r['FATOR_C']) if 'FATOR_C' in r.files else 1.0) == FATOR_C
                 and ('INELASTICO' in r.files and bool(r['INELASTICO'])) == INELASTICO):
             print(f"{desc}: reaproveitado de {caminho}")
             return r['s'], r['F']
     s, F = _otimizar_lista(pool, pares, desc)
     os.makedirs(PASTA, exist_ok=True)
     np.savez(caminho, pares=chave, M=M, WB=WB, NBAR=NBAR, CALIBRAR_POLARON=CALIBRAR_POLARON,
-             DELTA=DELTA, OMEGA0=OMEGA0, INELASTICO=INELASTICO, s=s, F=F)
+             DELTA=DELTA, OMEGA0=OMEGA0, FATOR_C=FATOR_C, INELASTICO=INELASTICO, s=s, F=F)
     return s, F
 
 
@@ -853,7 +859,7 @@ def calcular(procs):
                 sig0=sig_grade[:, i0], F0=F_grade[:, i0],
                 REGIME=str(REGIME), WB_NOMINAL=WB_NOMINAL if WB_NOMINAL is not None else WB,
                 WB=WB, NBAR=NBAR, CALIBRAR_POLARON=CALIBRAR_POLARON, INELASTICO=INELASTICO, G=g_de_kappa(KAPS),
-                DELTA=DELTA, OMEGA0=OMEGA0,
+                DELTA=DELTA, OMEGA0=OMEGA0, FATOR_C=FATOR_C,
                 DELTA_ATOMO=np.array([delta_atomo(k) for k in KAPS]),       # por kappa
                 OMEGA_C=np.array([omega_c(k) for k in KAPS]),
                 OMEGA_ID=np.array([omega_id(k) for k in KAPS]),
@@ -891,7 +897,7 @@ def main(descricao=""):
           + ("" if WB == 0 else f", polaron calibrado = {CALIBRAR_POLARON}, termos m != n = {INELASTICO}"))
     if WB > 0:
         print(("Delta_atomo = 4 g^2/omega_b" if CALIBRAR_POLARON else f"Delta_atomo = Delta = {DELTA:g}")
-              + f", omega_c = Delta - 4 g^2/omega_b + omega0 (omega0 = {OMEGA0:g}), "
+              + f", omega_c = Delta - {FATOR_C:g} x 4 g^2/omega_b + omega0 (omega0 = {OMEGA0:g}), "
               f"omega_id (ressonancia de t0) = Delta - 4 g^2/omega_b")
     print(f"N = {NS.tolist()}\n{len(KAPS)} valores de kappa"
           + (f", M = {M} amostras" if (NBAR > 0 or WB == 0) else ", banho no vacuo (sem Monte Carlo)"))
