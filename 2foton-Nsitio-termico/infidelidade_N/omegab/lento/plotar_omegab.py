@@ -1,5 +1,7 @@
-"""Modulo COMUM de plot (nao e rodado diretamente): plotar_rapido.py, plotar_intermediario.py e
-plotar_lento.py chamam main(regime). Le ./data/inf_N_{regime}_nbar{NBAR}.npz (gerado por
+"""Modulo COMUM de plot: plotar_rapido.py, plotar_intermediario.py e plotar_lento.py chamam
+main(regime). Nesta pasta (lento/) ele tambem roda direto e plota o regime lento:
+    python plotar_omegab.py            # = main('lento'), figura salva nesta pasta
+Le ./data/inf_N_{regime}_nbar{NBAR}.npz (gerado por
 calcular_{regime}.py) e salva figI1_inf_N_kappa_fixo_{regime}_nbar{NBAR}.png. So a figura I1 esta ativa. Nao faz calculo pesado: ajuste o estilo na
 secao ESTILO abaixo.
 
@@ -36,7 +38,7 @@ FORMATOS = [                   # ex.: 'png', 'svg', 'pdf'
     'png',
 ]
 DPI = 300
-MOSTRAR_TITULO = True
+MOSTRAR_TITULO = False         # sem titulo: os parametros vao na legenda LaTeX dos notebooks
 MOSTRAR_MODELO = False         # curvas pontilhadas do modelo A N^-p + c(N) kappa
 
 # Estilo LaTeX sem text.usetex (o PNG exigiria o dvipng, que nao esta instalado):
@@ -76,6 +78,7 @@ XLABEL_N = r'Número de sítios de interação ($N$)'
 YLABEL_INF = r'Infidelidade ($1-\bar F_{\max}$)'
 
 FIGSIZE = {1: (5.4, 4.0), 2: (5.4, 4.0), 3: (5.0, 3.8), 4: (5.4, 4.0), 5: (5.0, 3.6)}
+PREFIXO = 'novo_'              # prefixo dos arquivos de figura gerados
 ARQUIVO = {1: 'figI1_inf_N_kappa_fixo', 2: 'figI2_inf_N_kappa_alpha', 3: 'figI3_p_eff_alpha',
            4: 'figI4_kappa_tolerancia', 5: 'figI5_coef_c'}
 
@@ -108,7 +111,7 @@ def _dados():
 
 def _salvar(fig, k):
     for ext in FORMATOS:
-        caminho = os.path.join(os.getcwd(), f'{ARQUIVO[k]}_{REGIME}_nbar{NBAR:g}.{ext}')
+        caminho = os.path.join(os.getcwd(), f'{PREFIXO}{ARQUIVO[k]}_{REGIME}_nbar{NBAR:g}.{ext}')
         fig.savefig(caminho, dpi=DPI, bbox_inches='tight')
         print(f"salvo: {caminho}")
 
@@ -140,10 +143,10 @@ def _freqs(d):
     if FREQUENCIAS is not None:
         return FREQUENCIAS
     if bool(d['CALIBRAR_POLARON']):          # Delta = 4g^2/omega_b: pacote e referencia em 0
-        return r'$\Delta=4g^2/\omega_b$, $\omega_c=\omega_{\rm id}=0$'
+        return r'$\Delta=4g^2/\omega_b$, $\omega_c=\Delta_{\rm ref}=0$'
     w0 = float(d['OMEGA0']) if 'OMEGA0' in d else 0.0
     return (fr'$\Delta={float(d["DELTA"]):g}$, $\omega_c=\Delta-4g^2/\omega_b'
-            + ('' if w0 == 0 else f'{w0:+g}') + r'$, $\omega_{\rm id}=\Delta-4g^2/\omega_b$')
+            + ('' if w0 == 0 else f'{w0:+g}') + r'$, $\Delta_{\rm ref}=\Delta-4g^2/\omega_b$')
 
 
 def _params(d):
@@ -334,3 +337,10 @@ def main(regime, frequencias=None, delta=None, omega0=0.0, fator_c=1.0):
             plt.close(fig)
     if a.show:
         plt.show()
+
+
+if __name__ == '__main__':
+    # rodado direto (lento/): le ./data/inf_N_lento_nbar{NBAR}.npz e salva a figura nesta pasta,
+    # qualquer que seja o diretorio de onde o comando e chamado
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))
+    main('lento')

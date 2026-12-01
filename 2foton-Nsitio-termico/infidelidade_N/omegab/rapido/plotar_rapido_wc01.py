@@ -10,7 +10,7 @@ DELTA = 0.0
 OMEGA0 = 0.0
 FATOR_C = 0.1
 FREQUENCIAS = (fr'$\Delta={DELTA:g}$, $\omega_c=\Delta-{FATOR_C:g}\times4g^2/\omega_b$, '
-               r'$\omega_{\rm id}=\Delta-4g^2/\omega_b$')
+               r'$\Delta_{\rm ref}=\Delta-4g^2/\omega_b$')
 
 if __name__ == '__main__':
     plotar_omegab.main('rapido_wc01', frequencias=FREQUENCIAS, delta=DELTA, omega0=OMEGA0, fator_c=FATOR_C)

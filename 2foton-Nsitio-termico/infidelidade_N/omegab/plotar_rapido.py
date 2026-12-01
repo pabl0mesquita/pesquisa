@@ -16,7 +16,7 @@ OMEGA0 = 0.0     # dessintonia do pacote em relacao a Delta - 4 g^2/omega_b
 #   omega_id = Delta - 4 g^2/omega_b            ressonancia de t0 no pacote ideal (r = t0^N)
 w0 = '' if OMEGA0 == 0 else f'{OMEGA0:+g}'
 FREQUENCIAS = (fr'$\Delta={DELTA:g}$, $\omega_c=\Delta-4g^2/\omega_b{w0}$, '
-               r'$\omega_{\rm id}=\Delta-4g^2/\omega_b$')
+               r'$\Delta_{\rm ref}=\Delta-4g^2/\omega_b$')
 
 if __name__ == '__main__':
     plotar_omegab.main('rapido', frequencias=FREQUENCIAS, delta=DELTA, omega0=OMEGA0)

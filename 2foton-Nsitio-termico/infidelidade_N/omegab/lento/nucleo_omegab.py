@@ -114,6 +114,18 @@ from scipy.stats import qmc, norm
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 PASTA = 'data'                       # relativa ao diretorio corrente
+
+
+def _acima(*partes):
+    """Primeiro diretorio acima de AQUI que contem os/partes (independe da profundidade da copia)."""
+    d = AQUI
+    while True:
+        if os.path.exists(os.path.join(d, *partes)):
+            return d
+        pai = os.path.dirname(d)
+        if pai == d:
+            raise FileNotFoundError(os.path.join(*partes) + ' nao encontrado acima de ' + AQUI)
+        d = pai
 REGIME = None                        # 'rapido', 'intermediario' ou 'lento' (definido por configurar)
 WB_NOMINAL = None                    # omega_b do regime (no lento, o calculo usa o limite WB = 0)
 
@@ -730,7 +742,7 @@ def validar():
     t0 = time.time()
     ok = True
     # (a) kappa = 0: o mesmo que o codigo do regime lento (Brod-Combes ideal)
-    sys.path.insert(0, os.path.join(AQUI, '..'))
+    sys.path.insert(0, _acima('calcular_infidelidade_N.py'))       # infidelidade_N/
     import calcular_infidelidade_N as lento
     for N, sig in [(1, 0.3), (5, 0.1), (20, 0.03)]:
         z = np.zeros((1, N), int)
@@ -740,7 +752,7 @@ def validar():
         print(f"  [{'OK ' if bom else 'FALHOU'}] kappa=0 x regime lento (N={N}): {Fn:.10f} x {Fl:.10f}")
     if WB == 0:
         # (b') limite lento: forca bruta de ../../lento/dois_fotons.py com Delta_a != Delta_b
-        sys.path.insert(0, os.path.join(AQUI, '..', '..', 'lento'))
+        sys.path.insert(0, os.path.join(_acima('lento', 'dois_fotons.py'), 'lento'))   # 2foton-Nsitio-termico/lento
         from dois_fotons import mus, F_de_mus
         rng = np.random.default_rng(3)
         for N, sig in [(1, 0.3), (2, 0.2), (3, 0.15)]:
