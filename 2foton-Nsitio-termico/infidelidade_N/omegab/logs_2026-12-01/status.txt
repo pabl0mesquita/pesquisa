@@ -1,0 +1,10 @@
+=== 2026-12-01 18:05:17 inicio lento
+    2026-12-01 18:13:34 calculo lento ok
+    2026-12-01 18:13:35 plot lento ok
+=== 2026-12-01 18:13:35 inicio intermediario
+    2026-12-01 18:24:01 calculo intermediario ok
+    2026-12-01 18:24:02 plot intermediario ok
+=== 2026-12-01 18:24:02 inicio rapido
+    2026-12-01 18:32:06 calculo rapido ok
+    2026-12-01 18:32:07 plot rapido ok
+=== 2026-12-01 18:32:07 FIM

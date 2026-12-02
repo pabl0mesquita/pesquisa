@@ -734,7 +734,7 @@ def validar():
     import calcular_infidelidade_N as lento
     for N, sig in [(1, 0.3), (5, 0.1), (20, 0.03)]:
         z = np.zeros((1, N), int)
-        Fn, Fl = F_lote(z, z, sig, 0.0)[0], lento.F_lote(np.zeros((1, N)), sig)[0]
+        Fn, Fl = F_lote(z, z, sig, 0.0)[0], lento.F_lote(np.zeros((1, N)), np.zeros((1, N)), sig)[0]
         bom = abs(Fn - Fl) < 1e-10
         ok &= bom
         print(f"  [{'OK ' if bom else 'FALHOU'}] kappa=0 x regime lento (N={N}): {Fn:.10f} x {Fl:.10f}")
@@ -752,7 +752,7 @@ def validar():
             print(f"  [{'OK ' if bom else 'FALHOU'}] estatico FFT x forca bruta, Delta_a != Delta_b "
                   f"(N={N}, sigma={sig}): {Fr:.6f} x {Fb:.6f}  (|dF|={abs(Fb - Fr):.1e}, L=90)")
         D = (gam / 2) * rng.normal(0, 0.3, (4, 6))
-        dF = np.max(abs(_F_lote_estatico(D, D, 0.1) - lento.F_lote(D, 0.1)))
+        dF = np.max(abs(_F_lote_estatico(D, D, 0.1) - lento.F_lote(D, D, 0.1)))
         bom = dF < 1e-10
         ok &= bom
         print(f"  [{'OK ' if bom else 'FALHOU'}] Delta_a = Delta_b reproduz o regime lento correlacionado: "

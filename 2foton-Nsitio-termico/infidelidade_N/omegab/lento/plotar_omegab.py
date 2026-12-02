@@ -78,7 +78,7 @@ XLABEL_N = r'Número de sítios de interação ($N$)'
 YLABEL_INF = r'Infidelidade ($1-\bar F_{\max}$)'
 
 FIGSIZE = {1: (5.4, 4.0), 2: (5.4, 4.0), 3: (5.0, 3.8), 4: (5.4, 4.0), 5: (5.0, 3.6)}
-PREFIXO = 'novo_'              # prefixo dos arquivos de figura gerados
+PREFIXO = 'NOVO_'              # prefixo dos arquivos de figura gerados
 ARQUIVO = {1: 'figI1_inf_N_kappa_fixo', 2: 'figI2_inf_N_kappa_alpha', 3: 'figI3_p_eff_alpha',
            4: 'figI4_kappa_tolerancia', 5: 'figI5_coef_c'}
 

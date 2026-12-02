@@ -4,9 +4,12 @@ TEMPERATURA (via nbar), para N = 1, 3, 5 sitios, comparando os dois modelos de b
     'bb'   acoplamento de numero g (1 - A_z) b^dag b, um oscilador em cada atomo (2N osciladores):
            Delta_k^(c) = Delta + 2 g n_c^(k),  n_c^(k) ~ Bose-Einstein(nbar)  (independentes).
            b^dag b comuta com H: omega_b so entra por nbar, nao ha regimes (lento = rapido).
-    'lin'  acoplamento linear, REGIME LENTO (../../2foton-Nsitio-termico/lento): um oscilador por
-           sitio, que desloca igualmente os atomos a e b do sitio:
-           Delta_k = Delta + 2 g x_k,  x_k ~ N(0, 2 nbar + 1),  kappa = (4 g/gamma)^2 (2 nbar + 1).
+    'lin'  acoplamento linear g (1 - A_z)(b + b^dag), REGIME LENTO, um oscilador INDEPENDENTE em
+           cada atomo (2N osciladores), como no modelo fisico (../../2foton-Nsitio-termico/
+           matriz_S_N_sitios_osciladores.pdf, osciladores (ka) e (kb)):
+           Delta_k^(c) = Delta + 2 g x_c^(k),  x_c^(k) ~ N(0, 2 nbar + 1),  kappa = (4 g/gamma)^2 (2 nbar + 1).
+           ATENCAO: o codigo antigo do regime lento (../../2foton-Nsitio-termico/lento/dois_fotons.py,
+           correlado=True, e infidelidade_N/) usa x_a^(k) = x_b^(k) (um oscilador por sitio); aqui nao.
 
 Previsoes: T -> 0  bb tende ao ideal (Fock 0, sem deslocamento), lin tem piso de ponto zero
                    (variancia (2g)^2 em vez de 0);
@@ -22,10 +25,9 @@ contra a forca bruta de ../nucleo_bb.py; Da e Db gerais, entao serve aos dois mo
 Media termica por quase-Monte Carlo (Sobol embaralhado, M configuracoes reaproveitadas entre os
 sigma de um mesmo (modelo, N, g, nbar), R blocos para a barra de erro) com variaveis de controle
 de media exata:
-    bb:  funcoes de A e B independentes (nucleo_bb._controles), momentos por soma de Bose;
-    lin: A = B; X = (Re A, Im A, |A|^2, Re A^2, Im A^2), momentos por Gauss-Hermite:
-         <A> = int |xi|^2 r^* tbar^N,  <|A|^2> = (q a) K^N (q a)^*,  <A^2> = (q a) K2^N (q a),
-         K(v,v') = <t(v) t^*(v')>,  K2(v,v') = <t(v) t(v')>.
+funcoes de A e B independentes (nucleo_bb._controles) nos dois modelos, com
+    <A> = int |xi|^2 r^* tbar^N,  <|A|^2> = (q a) K^N (q a)^*,  K(v,v') = <t(v) t^*(v')>,
+e a media sobre a dessintonia de um atomo por soma de Bose (bb) ou Gauss-Hermite (lin).
 sigma otimizado em cada ponto (grade log grossa + Brent em log10 sigma).
 
 Etapas:
@@ -59,8 +61,6 @@ PASTA = 'data'                              # relativa ao diretorio corrente
 ARQUIVO = 'infidelidade_temperatura.npz'
 PARCIAL = 'parcial_temperatura.npz'
 LINEAR_LENTO = os.path.join(AQUI, '..', '..', '2foton-Nsitio-termico', 'lento')
-LINEAR_DADOS = os.path.join(AQUI, '..', '..', '2foton-Nsitio-termico', 'infidelidade_N', 'data',
-                            'infidelidade_N.npz')
 
 # =====================================================================
 #  Parametros fisicos e das varreduras
@@ -70,7 +70,7 @@ DELTA = 0.0
 WB = 10.0                                   # omega_b / gamma: so converte nbar <-> k_B T (eixo superior)
 NBARS = np.logspace(-2, 2, 17)              # ocupacao termica (k_B T / hbar omega_b ~ 0.22 ... 100.5)
 NS = np.array([1, 3, 5])                    # numeros de sitios
-GS = np.array([0.003, 0.03])                # g / gamma (mesmo g nos dois modelos)
+GS = np.array([3e-5, 3e-3])                 # g / gamma (mesmo g nos dois modelos; uma figura por g)
 MODELOS = ('bb', 'lin')
 M = 256                                     # configuracoes por media (potencia de 2)
 R = 8                                       # embaralhamentos independentes (barra de erro)
@@ -146,18 +146,15 @@ def delta_ref(modelo, g, nbar):
 # =====================================================================
 def amostras(modelo, N, nbar):
     """(NA, NB, rep): variaveis padronizadas por atomo, (M, N) cada.
-    bb: numeros de Fock n (2N osciladores independentes). lin: z ~ N(0,1), NB = NA (um oscilador
-    por sitio)."""
+    2N osciladores independentes nos dois modelos. bb: numeros de Fock n; lin: z ~ N(0,1)."""
     NA, NB, rep = [], [], []
-    d = 2 * N if modelo == 'bb' else N
     for r in range(R):
-        u = qmc.Sobol(d=d, scramble=True, seed=SEED + r).random(M // R)
+        u = qmc.Sobol(d=2 * N, scramble=True, seed=SEED + r).random(M // R)
         if modelo == 'bb':
-            n = nb.n_de_u(u, nbar)
-            NA.append(n[:, :N]); NB.append(n[:, N:])
+            v = nb.n_de_u(u, nbar)
         else:
-            z = norm.ppf(np.clip(u, 1e-12, 1 - 1e-12))
-            NA.append(z); NB.append(z)
+            v = norm.ppf(np.clip(u, 1e-12, 1 - 1e-12))
+        NA.append(v[:, :N]); NB.append(v[:, N:])
         rep += [r] * (M // R)
     return np.vstack(NA), np.vstack(NB), np.array(rep)
 
@@ -171,26 +168,18 @@ def escala(modelo, g, nbar):
 #  Medias exatas (variaveis de controle)
 # =====================================================================
 def momentos(N, sig, D, p, Dref):
-    """<A>, <|A|^2>, <A^2> exatos na mesma grade de ci.F_lote (sitios independentes, mesma
-    distribuicao (D, p) em todos os atomos)."""
+    """<A> e <|A|^2> exatos (iguais para B) na mesma grade de ci.F_lote: atomos independentes,
+    todos com a distribuicao (D, p) da dessintonia."""
     w, h = ci.grade(sig, N, Dref)
     q = nb.xi(w, Dref, sig) ** 2 * h
     a = np.conj(nb.t(w, Dref)) ** N                       # r^*
     qa = q * a
     T = nb.t(w[None, :], D[:, None])                      # (nD, n)
-    Tp = T * p[:, None]
     tbar = p @ T
-    K = Tp.T @ np.conj(T)                                 # <t(v) t^*(v')>
-    K2 = Tp.T @ T                                         # <t(v) t(v')>
+    K = (T * p[:, None]).T @ np.conj(T)                   # <t(v) t^*(v')>
     mA = np.sum(qa * tbar ** N)
     mA2 = np.real(qa @ K ** N @ np.conj(qa))
-    mAA = qa @ K2 ** N @ qa
-    return mA, mA2, mAA
-
-
-def _controles_lin(A):
-    AA = A * A
-    return np.stack([A.real, A.imag, abs(A) ** 2, AA.real, AA.imag], axis=-1)
+    return mA, mA2
 
 
 # =====================================================================
@@ -202,12 +191,7 @@ def F_media(modelo, N, sig, g, nbar, Dref, Z, dist, erro=False):
     s = escala(modelo, g, nbar)
     F, A, B = ci.F_lote(DELTA + s * NA, DELTA + s * NB, sig, Dref)
     if CONTROLE:
-        mA, mA2, mAA = momentos(N, sig, *dist, Dref)
-        if modelo == 'bb':
-            X, mX = nb._controles(A, B), nb._controles_exatos(mA, mA2)
-        else:
-            X = _controles_lin(A)
-            mX = np.array([mA.real, mA.imag, mA2, mAA.real, mAA.imag])
+        X, mX = nb._controles(A, B), nb._controles_exatos(*momentos(N, sig, *dist, Dref))
         Xc = X - X.mean(axis=0)
         beta = np.linalg.lstsq(Xc, F - F.mean(), rcond=None)[0]
         F = F - (X - mX) @ beta
@@ -273,14 +257,14 @@ def validar():
     bom = abs(a - b) < 1e-8; ok &= bom
     print(f"  [{'OK ' if bom else 'FALHOU'}] Delta_ref bb (g=0.03, nbar={nbar0:.2f}): {a:.8f} x {b:.8f}")
 
-    # (b) F_lote com Da = Db x forca bruta do modelo linear (../../2foton-Nsitio-termico/lento)
+    # (b) F_lote com Da != Db x forca bruta do modelo linear (../../2foton-Nsitio-termico/lento)
     sys.path.insert(0, LINEAR_LENTO)
     import dois_fotons as df
     for N, sig in [(1, 0.3), (3, 0.15), (5, 0.1)]:
-        D = DELTA + 0.1 * rng.normal(size=N)
-        Fb = df.F_de_mus(df.mus(list(D), list(D), sig, Dref=DELTA, wc=DELTA,
+        Da, Db = DELTA + 0.1 * rng.normal(size=N), DELTA + 0.1 * rng.normal(size=N)
+        Fb = df.F_de_mus(df.mus(list(Da), list(Db), sig, Dref=DELTA, wc=DELTA,
                                 L=max(64, int(np.ceil(12 * sig * N / 0.4)))))
-        Fr = ci.F_lote(D[None], D[None], sig, DELTA)[0][0]
+        Fr = ci.F_lote(Da[None], Db[None], sig, DELTA)[0][0]
         bom = abs(Fb - Fr) < 1e-4; ok &= bom
         print(f"  [{'OK ' if bom else 'FALHOU'}] lin: FFT x forca bruta (N={N}, sigma={sig}): "
               f"{Fr:.6f} x {Fb:.6f}  (|dF|={abs(Fb - Fr):.1e})")
@@ -297,25 +281,18 @@ def validar():
             print(f"  [{'OK ' if bom else 'FALHOU'}] bb QMC x soma exata (N=1, nbar={nbar:.2f}, sigma={sig}): "
                   f"{q:.6f} +- {e:.1e} x {ex:.6f}  (|dF|={abs(ex - q):.1e})")
 
-    # (d) lin, N = 1: QMC + controle x Gauss-Hermite (media 1D exata)
+    # (d) lin, N = 1: QMC + controle x Gauss-Hermite 2D (x_a, x_b independentes; media exata)
     for nbar in (0.1, 10.0):
-        D, p = distribuicao('lin', g, nbar)
+        x, wgh = np.polynomial.hermite_e.hermegauss(41); wgh = wgh / wgh.sum()
+        D = DELTA + escala('lin', g, nbar) * x
+        Da, Db = np.meshgrid(D, D, indexing='ij'); P = np.outer(wgh, wgh)
         for sig in (0.1, 0.3):
-            ex = float(np.sum(p * ci.F_lote(D[:, None], D[:, None], sig, DELTA)[0]))
-            q, e = F_media('lin', 1, sig, g, nbar, DELTA, amostras('lin', 1, nbar), (D, p), erro=True)
+            ex = float(np.sum(P.ravel() * ci.F_lote(Da.reshape(-1, 1), Db.reshape(-1, 1), sig, DELTA)[0]))
+            q, e = F_media('lin', 1, sig, g, nbar, DELTA, amostras('lin', 1, nbar),
+                           distribuicao('lin', g, nbar), erro=True)
             bom = abs(ex - q) < 2e-4; ok &= bom
-            print(f"  [{'OK ' if bom else 'FALHOU'}] lin QMC x Gauss-Hermite (N=1, nbar={nbar:g}, sigma={sig}): "
+            print(f"  [{'OK ' if bom else 'FALHOU'}] lin QMC x Gauss-Hermite 2D (N=1, nbar={nbar:g}, sigma={sig}): "
                   f"{q:.6f} +- {e:.1e} x {ex:.6f}  (|dF|={abs(ex - q):.1e})")
-
-    # (e) info: lin x dados salvos de ../../2foton-Nsitio-termico/infidelidade_N (kappa = 1e-2, N = 5)
-    if os.path.exists(LINEAR_DADOS):
-        d = np.load(LINEAR_DADOS)
-        k = np.flatnonzero(np.isclose(d['KAPS'], 1e-2)); i = np.flatnonzero(d['NS'] == 5)
-        if len(k) and len(i):
-            nbar = 1.0; gk = np.sqrt(1e-2 / (16 * (2 * nbar + 1)))
-            _, F, e, _, _ = otimizar('lin', 5, gk, nbar)
-            print(f"  [info] lin N=5, kappa=1e-2: F_max = {F:.5f} +- {e:.1e}  "
-                  f"(salvo em 2foton-Nsitio-termico: {float(d['F_grade'][i[0], k[0]]):.5f})")
     print(f"  {'todas as validacoes passaram' if ok else 'HA VALIDACOES FALHANDO'} ({_hms(time.time() - t0)})")
     return ok
 

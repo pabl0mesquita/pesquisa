@@ -4,18 +4,20 @@ Salva ./data/infidelidade_N.npz (diretorio corrente) para plotar_infidelidade_N.
 
 Pergunta: como kappa deve cair com N para que 1 - F_max continue caindo com N?
 
-Modelo (o mesmo de ../lento/dois_fotons.py): dessintonia estatica por sitio
-    Delta_j = (gamma/2) u_j,   u_j ~ N(0, kappa) independentes,   kappa = (4g/gamma)^2 (2 nbar + 1),
-igual nas duas transicoes do atomo do sitio j. F e a fidelidade media de porta (d=4)
+Modelo: dessintonia estatica por atomo, um oscilador INDEPENDENTE em cada atomo A(j) e B(j)
+(../matriz_S_N_sitios_osciladores.pdf, osciladores (ja) e (jb), identicos: mesmos g, omega, T):
+    Delta_j^(c) = (gamma/2) u_j^(c),  u_j^(c) ~ N(0, kappa) independentes (2N),  kappa = (4g/gamma)^2 (2 nbar + 1).
+Com CORRELADO = True reproduz a versao antiga (e ../lento/dois_fotons.py, correlado=True):
+u_j^(a) = u_j^(b), um oscilador por sitio deslocando as duas transicoes. F e a fidelidade media de porta (d=4)
 descontando a deformacao de foton unico da cadeia SEM oscilador, media sobre a desordem
 (quase Monte Carlo, Sobol embaralhado, M amostras; as mesmas amostras para todo sigma e
 kappa de um dado N, de modo que F_med(sigma) e suave e pode ser otimizada).
 
 Calculo rapido do termo conectado (fatoracao em convolucoes, como em
 infidelidade/calcular_infidelidade_LN.py, agora com sitios diferentes):
-    P_j K_j = [out1_j(wa) out2_j(wb)] [in1_j(na) in2_j(nb)] (gamma + i(2 D_j - E)) gamma^2/2
-    out1_j = xi conj(t0^N) prod_{l>j} f_l / Gam_j,   out2_j = xi conj(t0^N) prod_{l<j} f_l / Gam_j
-    in1_j  = xi prod_{l<j} f_l / Gam_j,              in2_j  = xi prod_{l>j} f_l / Gam_j
+    P_j K_j = [out1_j(wa) out2_j(wb)] [in1_j(na) in2_j(nb)] (gamma + i(D_j^a + D_j^b - E)) gamma^2/2
+    out1_j = xi conj(t0^N) prod_{l>j} f_l^a / Gam_j^a,   out2_j = xi conj(t0^N) prod_{l<j} f_l^b / Gam_j^b
+    in1_j  = xi prod_{l<j} f_l^a / Gam_j^a,              in2_j  = xi prod_{l>j} f_l^b / Gam_j^b
     conectado = -(1/pi) sum_j int dE K_j(E) (out1_j * out2_j)(E) (in1_j * in2_j)(E)
 Custo O(M N n log n) por sigma, em vez de O(M N^2 L^3).
 
@@ -57,7 +59,8 @@ KAPPA0 = 1e-2                                         # familia kappa = KAPPA0 *
 ALPHAS = np.array([0.0, 1.0, 1.5, 2.0, 2.6, 3.0])
 M = 256                                               # amostras de Sobol por media (potencia de 2)
 SEED = 7
-H_DERIV = 0.05                                        # passo em u_j para d2F/du_j^2
+H_DERIV = 0.05                                        # passo em u para d2F/du^2
+CORRELADO = False                                     # True: um oscilador por sitio (versao antiga)
 
 # =====================================================================
 #  Parametros numericos
@@ -96,51 +99,61 @@ def grade(sig, N):
     return w, w[1] - w[0]
 
 
-def F_lote(D, sig):
-    """F para cada realizacao. D: (R, N) dessintonias por sitio (iguais nas transicoes a e b).
+def F_lote(Da, Db, sig):
+    """F para cada realizacao. Da, Db: (R, N) dessintonias dos atomos a e b de cada sitio.
     Processa LOTE realizacoes por vez para limitar a memoria (~LOTE*N*n complexos por array)."""
-    D = np.atleast_2d(np.asarray(D, float))
-    return np.concatenate([_F_lote(D[i:i + LOTE], sig) for i in range(0, len(D), LOTE)])
+    Da = np.atleast_2d(np.asarray(Da, float)); Db = np.atleast_2d(np.asarray(Db, float))
+    return np.concatenate([_F_lote(Da[i:i + LOTE], Db[i:i + LOTE], sig) for i in range(0, len(Da), LOTE)])
 
 
-def _F_lote(D, sig):
+def _produtos(w, D):
+    """(prod total, prod_{l<j}, prod_{l>j}, Gamma_j) de f ao longo da cadeia, (R, N, n)."""
     R, N = D.shape
+    Dw = D[:, :, None]
+    fl = f(w[None, None, :], Dw)
+    cum = np.cumprod(fl, axis=1)
+    um = np.ones((R, 1, len(w)), complex)
+    pre = np.concatenate([um, cum[:, :-1]], axis=1)
+    suf = np.concatenate([np.cumprod(fl[:, ::-1], axis=1)[:, ::-1][:, 1:], um], axis=1)
+    return cum[:, -1], pre, suf, Gam(w[None, None, :], Dw)
+
+
+def _F_lote(Da, Db, sig):
+    R, N = Da.shape
     w, h = grade(sig, N)
     n = len(w)
     Nf = next_fast_len(2 * n - 1)
     x = xi(w, sig)
     f0c = np.conj(f(w, 0.0)) ** N                       # referencia: cadeia sem oscilador
-    Dw = D[:, :, None]
-    fl = f(w[None, None, :], Dw)                        # (R, N, n)
-    G = Gam(w[None, None, :], Dw)
-    cum = np.cumprod(fl, axis=1)
-    um = np.ones((R, 1, n), complex)
-    pre = np.concatenate([um, cum[:, :-1]], axis=1)     # prod_{l<j} f_l
-    suf = np.concatenate([np.cumprod(fl[:, ::-1], axis=1)[:, ::-1][:, 1:], um], axis=1)   # prod_{l>j}
-    mu = np.sum(x ** 2 * f0c * cum[:, -1], axis=1) * h  # mu_a = mu_b
-    so = x * f0c / G
-    si = x / G
-    Co = ifft(fft(so * suf, Nf, axis=2) * fft(so * pre, Nf, axis=2), axis=2)[:, :, :2 * n - 1] * h
-    Ci = ifft(fft(si * pre, Nf, axis=2) * fft(si * suf, Nf, axis=2), axis=2)[:, :, :2 * n - 1] * h
+    ta, pre_a, suf_a, Ga = _produtos(w, Da)
+    tb, pre_b, suf_b, Gb = _produtos(w, Db)
+    mu_a = np.sum(x ** 2 * f0c * ta, axis=1) * h
+    mu_b = np.sum(x ** 2 * f0c * tb, axis=1) * h
+    Co = ifft(fft(x * f0c * suf_a / Ga, Nf, axis=2) * fft(x * f0c * pre_b / Gb, Nf, axis=2),
+              axis=2)[:, :, :2 * n - 1] * h
+    Ci = ifft(fft(x * pre_a / Ga, Nf, axis=2) * fft(x * suf_b / Gb, Nf, axis=2),
+              axis=2)[:, :, :2 * n - 1] * h
     E = 2 * w[0] + h * np.arange(2 * n - 1)
-    K = gam ** 2 / 2 * (gam + 1j * (2 * Dw - E[None, None, :]))
+    K = gam ** 2 / 2 * (gam + 1j * ((Da + Db)[:, :, None] - E[None, None, :]))
     con = -(1 / np.pi) * np.sum(K * Co * Ci, axis=(1, 2)) * h
-    lam = -(mu * mu + con)                              # e^{-i pi} S11
-    soma2 = 1 + 2 * abs(mu) ** 2 + abs(lam) ** 2
-    return (soma2 + abs(1 + 2 * mu + lam) ** 2) / 20
+    lam = -(mu_a * mu_b + con)                          # e^{-i pi} S11
+    soma2 = 1 + abs(mu_a) ** 2 + abs(mu_b) ** 2 + abs(lam) ** 2
+    return (soma2 + abs(1 + mu_a + mu_b + lam) ** 2) / 20
 
 
 def amostras(N):
-    """(M, N) gaussianas padrao (Sobol embaralhado), as mesmas para todo sigma e kappa de um N."""
-    s = qmc.Sobol(d=N, scramble=True, seed=SEED).random(M)
-    return norm.ppf(s)
+    """(Za, Zb): (M, N) gaussianas padrao (Sobol embaralhado), as mesmas para todo sigma e kappa
+    de um N. Independentes (2N dimensoes) ou, com CORRELADO, Zb = Za."""
+    s = norm.ppf(qmc.Sobol(d=N if CORRELADO else 2 * N, scramble=True, seed=SEED).random(M))
+    return (s, s) if CORRELADO else (s[:, :N], s[:, N:])
 
 
 def F_media(N, sig, kap, Z=None):
     if kap == 0:
-        return float(F_lote(np.zeros((1, N)), sig)[0])
-    Z = amostras(N) if Z is None else Z
-    return float(np.mean(F_lote((gam / 2) * np.sqrt(kap) * Z, sig)))
+        return float(F_lote(np.zeros((1, N)), np.zeros((1, N)), sig)[0])
+    Za, Zb = amostras(N) if Z is None else Z
+    s = (gam / 2) * np.sqrt(kap)
+    return float(np.mean(F_lote(s * Za, s * Zb, sig)))
 
 
 def sigma_chute(N):
@@ -163,13 +176,20 @@ def otimizar(N, kap):
 
 
 def dFdk(N, sig, h=H_DERIV):
-    """dF/dkappa em kappa=0 = (1/2) sum_j d2F/du_j^2 (diferencas finitas centradas)."""
-    D = np.zeros((2 * N + 1, N))
+    """dF/dkappa em kappa=0 = (1/2) sum_u d2F/du^2 (diferencas finitas centradas), somando sobre
+    as variaveis independentes u: 2N (u_j^a e u_j^b) ou, com CORRELADO, N (u_j nos dois atomos)."""
+    dirs = []                                           # (atomo a?, atomo b?, sitio)
     for j in range(N):
-        D[1 + 2 * j, j] = +(gam / 2) * h
-        D[2 + 2 * j, j] = -(gam / 2) * h
-    F = F_lote(D, sig)
-    return 0.5 * (np.sum(F[1:]) - 2 * N * F[0]) / h ** 2
+        dirs += [(True, True, j)] if CORRELADO else [(True, False, j), (False, True, j)]
+    Da = np.zeros((2 * len(dirs) + 1, N)); Db = np.zeros_like(Da)
+    for k, (ea, eb, j) in enumerate(dirs):
+        for linha, sinal in ((1 + 2 * k, +1), (2 + 2 * k, -1)):
+            if ea:
+                Da[linha, j] = sinal * (gam / 2) * h
+            if eb:
+                Db[linha, j] = sinal * (gam / 2) * h
+    F = F_lote(Da, Db, sig)
+    return 0.5 * (np.sum(F[1:]) - 2 * len(dirs) * F[0]) / h ** 2
 
 
 # =====================================================================
@@ -231,13 +251,23 @@ def validar():
     rng = np.random.default_rng(3)
     ok = True
     for N, sig in [(1, 0.3), (2, 0.2), (3, 0.15)]:
-        D = list((gam / 2) * rng.normal(0, 0.3, N))
-        Fb = F_de_mus(mus(D, D, sig, L=90))
-        Fr = F_lote(np.array([D]), sig)[0]
-        bom = abs(Fb - Fr) < 2e-3
-        ok &= bom
-        print(f"  [{'OK ' if bom else 'FALHOU'}] FFT x forca bruta (N={N}, sigma={sig}): "
-              f"{Fr:.6f} x {Fb:.6f}  (|dF|={abs(Fb - Fr):.1e}, forca bruta com L=90)")
+        for iguais in (True, False):                    # Da = Db (versao antiga) e Da != Db
+            Da = list((gam / 2) * rng.normal(0, 0.3, N))
+            Db = Da if iguais else list((gam / 2) * rng.normal(0, 0.3, N))
+            Fb = F_de_mus(mus(Da, Db, sig, L=90))
+            Fr = F_lote(np.array([Da]), np.array([Db]), sig)[0]
+            bom = abs(Fb - Fr) < 2e-3
+            ok &= bom
+            print(f"  [{'OK ' if bom else 'FALHOU'}] FFT x forca bruta (N={N}, sigma={sig}, "
+                  f"{'Da = Db' if iguais else 'Da != Db'}): {Fr:.6f} x {Fb:.6f}  "
+                  f"(|dF|={abs(Fb - Fr):.1e}, forca bruta com L=90)")
+    # dF/dkappa por diferencas finitas x inclinacao da media em kappa pequeno (N = 3)
+    N, s, kp = 3, sigma_chute(3), 1e-4
+    d_fd = dFdk(N, s); d_mc = (F_media(N, s, kp) - F_media(N, s, 0.0)) / kp
+    bom = abs(d_fd - d_mc) < 0.05 * abs(d_fd)
+    ok &= bom
+    print(f"  [{'OK ' if bom else 'FALHOU'}] dF/dkappa (N=3): diferencas finitas {d_fd:.4f} x "
+          f"QMC em kappa={kp:g} {d_mc:.4f}")
     for N in (5, 20):
         s, F, _ = otimizar(N, 0.0)
         print(f"  [info] ideal N={N}: F_max={F:.5f}, sigma_max={s:.4f}  "
@@ -262,17 +292,20 @@ def validar():
 # =====================================================================
 def _etapa(pool, nome, pares, desc):
     """Otimiza a lista de (N, kappa), salvando em data/ ao terminar. Se ja houver um arquivo
-    da etapa com os mesmos (N, kappa) e M, reaproveita (retomada apos interrupcao)."""
+    da etapa com os mesmos (N, kappa), M e CORRELADO, reaproveita (retomada apos interrupcao).
+    Arquivos antigos, sem a chave CORRELADO, sao da versao correlacionada."""
     caminho = os.path.join(PASTA, f'parcial_{nome}.npz')
     chave = np.array(pares, float)
     if os.path.exists(caminho):
         r = np.load(caminho)
-        if r['pares'].shape == chave.shape and np.allclose(r['pares'], chave) and int(r['M']) == M:
+        corr = bool(r['CORRELADO']) if 'CORRELADO' in r else True
+        if (r['pares'].shape == chave.shape and np.allclose(r['pares'], chave) and int(r['M']) == M
+                and corr == CORRELADO):
             print(f"{desc}: reaproveitado de {caminho}")
             return r['s'], r['F']
     s, F = _otimizar_lista(pool, pares, desc)
     os.makedirs(PASTA, exist_ok=True)
-    np.savez(caminho, pares=chave, M=M, s=s, F=F)
+    np.savez(caminho, pares=chave, M=M, CORRELADO=CORRELADO, s=s, F=F)
     return s, F
 
 
@@ -300,7 +333,8 @@ def calcular(procs):
     return dict(NS=NS, KAPS=KAPS, sig_grade=sig_grade, F_grade=F_grade,
                 KAPPA0=KAPPA0, ALPHAS=ALPHAS, sig_alpha=sig_alpha, F_alpha=F_alpha,
                 c=np.array(c), sig0=sig_grade[:, i0], F0=F_grade[:, i0],
-                M=M, SEED=SEED, H_DERIV=H_DERIV, gam=gam, K_SIG=K_SIG, PTS=PTS, N_MIN=N_MIN)
+                M=M, SEED=SEED, H_DERIV=H_DERIV, gam=gam, K_SIG=K_SIG, PTS=PTS, N_MIN=N_MIN,
+                CORRELADO=CORRELADO)
 
 
 if __name__ == '__main__':
@@ -308,7 +342,8 @@ if __name__ == '__main__':
     ap.add_argument('--procs', type=int, default=os.cpu_count() or 1)
     ap.add_argument('--sem-validar', action='store_true', help="pula as validacoes")
     A = ap.parse_args()
-    print(f"N = {NS.tolist()}\n{len(KAPS)} valores de kappa, alphas = {ALPHAS.tolist()}, M = {M}")
+    print(f"N = {NS.tolist()}\n{len(KAPS)} valores de kappa, alphas = {ALPHAS.tolist()}, M = {M}\n"
+          f"osciladores: {'um por sitio (correlacionado)' if CORRELADO else 'um por atomo (independentes)'}")
     if not A.sem_validar:
         validar()
     else:

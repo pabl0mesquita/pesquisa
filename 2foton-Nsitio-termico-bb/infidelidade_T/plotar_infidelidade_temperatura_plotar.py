@@ -1,10 +1,12 @@
 """Plota a infidelidade x temperatura (nbar) a partir de ./data/infidelidade_temperatura.npz
 (gerado por calcular_infidelidade_temperatura.py). Nao faz calculo: ajuste o estilo na secao ESTILO.
 
-T1  uma coluna por g; linha de cima 1 - F_max, linha de baixo excesso F_0 - F_max (em relacao ao
-    ideal g = 0 do mesmo N). Cores = N; cheio = b^dag b; tracejado = linear lento.
+Uma figura (um unico painel) por valor de g salvo nos dados; o nome do arquivo leva a potencia
+de g, por exemplo figT1_inf_temperatura_g3e-5.png.
+
+T1  1 - F_max x nbar. Cores = N; cheio = b^dag b; tracejado = linear lento; pontilhado = ideal g = 0.
     Eixo de baixo: nbar; eixo de cima: k_B T / hbar omega_b = 1/ln(1 + 1/nbar).
-T2  sigma_max / sigma_max^ideal x nbar (mesmo arranjo, uma linha).
+T2  sigma_max / sigma_max^ideal x nbar.
 
 Uso:
     python plotar_infidelidade_temperatura_plotar.py
@@ -26,7 +28,8 @@ FORMATOS = [                   # ex.: 'png', 'svg', 'pdf'
     'png',
 ]
 DPI = 300
-ARQUIVOS = {1: 'figT1_inf_temperatura', 2: 'figT2_sigma_temperatura'}
+ARQUIVOS = {1: 'figT1_inf_temperatura', 2: 'figT2_sigma_temperatura'}   # + _g<potencia>
+G_PLOT = None                  # None: uma figura para cada g dos dados; ou lista, ex.: [3e-5]
 MOSTRAR_TITULO = True
 MOSTRAR_IDEAL = True           # linha horizontal pontilhada do ideal g = 0 (linha de cima de T1)
 MOSTRAR_ERRO = True            # barras de erro do QMC
@@ -61,10 +64,8 @@ LEGENDA = dict(fontsize=7, loc='best')
 XLABEL = r'$\bar n$'
 XLABEL_T = r'$k_BT/\hbar\omega_b$'
 YLABEL_INF = r'$1-\bar F_{\max}$'
-YLABEL_EXC = r'$\bar F_{\max}^{(g=0)}-\bar F_{\max}$'
 YLABEL_SIG = r'$\sigma_{\max}/\sigma_{\max}^{(g=0)}$'
-LARG_COL = 3.4                 # largura de cada coluna (polegadas)
-ALT_LINHA = 2.6                # altura de cada linha
+FIGSIZE = (4.6, 3.6)           # polegadas
 
 
 # =====================================================================
@@ -99,6 +100,12 @@ def _pot10(v):
     return fr'{m:.2g}\times10^{{{e}}}' if e not in (-1, 0) else f'{v:.3g}'
 
 
+def _tag_g(g):
+    """Potencia de g para o nome do arquivo: 3e-05 -> 'g3e-5', 0.003 -> 'g3e-3', 1e-4 -> 'g1e-4'."""
+    e = int(np.floor(np.log10(g) + 1e-9)); m = g / 10 ** e
+    return f'g{m:.3g}e{e}'
+
+
 def _eixo_T(ax):
     """Eixo superior em k_B T / hbar omega_b (funcao monotona de nbar)."""
     ida = lambda n: 1 / np.log1p(1 / np.clip(n, 1e-300, None))
@@ -127,10 +134,10 @@ def _legendas(ax, NS, modelos):
     ax.legend(handles=h, **LEGENDA)
 
 
-def _titulo(d):
+def _titulo(d, g):
     M = int(d['M'])
-    return (r'CZ de Brod-Combes, $\chi\to\infty$, $g$ fixo, $\sigma=\sigma_{\rm ót}(N,g,\bar n)$, '
-            fr'$M={M}$' + '\n'
+    return (fr'CZ de Brod-Combes, $\chi\to\infty$, $g={_pot10(g)}\gamma$, '
+            r'$\sigma=\sigma_{\rm ót}(N,g,\bar n)$, ' fr'$M={M}$' + '\n'
             r'$b^\dagger b$: $\Delta+2gn$, $n\sim$ Bose; linear lento: $\Delta+2gx$, '
             r'$x\sim\mathcal{N}(0,2\bar n+1)$')
 
@@ -138,55 +145,45 @@ def _titulo(d):
 # =====================================================================
 #  Figuras
 # =====================================================================
-def fig1(plt, d):
+def fig1(plt, d, jg):
+    """1 - F_max x nbar para g = GS[jg] (um painel)."""
     MODS = [str(m) for m in d['MODELOS']]
-    NS, GS, NB = d['NS'], d['GS'], d['NBARS']
-    fig, axs = plt.subplots(2, len(GS), figsize=(LARG_COL * len(GS), 2 * ALT_LINHA),
-                            sharex=True, squeeze=False)
-    for jg, g in enumerate(GS):
-        a1, a2 = axs[0, jg], axs[1, jg]
-        for iN, (N, c) in enumerate(zip(NS, CORES)):
-            if MOSTRAR_IDEAL:
-                a1.axhline(1 - d['F0'][iN], color=c, **ESTILO_IDEAL)
-            for im, m in enumerate(MODS):
-                F, e = d['F'][im, iN, jg], d['erro'][im, iN, jg]
-                _curva(a1, NB, 1 - F, e, ESTILO[m], c)
-                _curva(a2, NB, d['F0'][iN] - F, np.hypot(e, d['erro0'][iN]), ESTILO[m], c)
-        for a in (a1, a2):
-            a.set_xscale('log'); a.set_yscale('log')
-        a1.set_title(fr'$g={_pot10(float(g))}\gamma$', fontsize=TITULO_FS)
-        _eixo_T(a1).set_xlabel(XLABEL_T)
-        a2.set_xlabel(XLABEL)
-        if jg == 0:
-            a1.set_ylabel(YLABEL_INF); a2.set_ylabel(YLABEL_EXC)
-    _legendas(axs[1, 0], NS, MODS)
+    NS, g, NB = d['NS'], float(d['GS'][jg]), d['NBARS']
+    fig, ax = plt.subplots(figsize=FIGSIZE)
+    for iN, (N, c) in enumerate(zip(NS, CORES)):
+        if MOSTRAR_IDEAL:
+            ax.axhline(1 - d['F0'][iN], color=c, **ESTILO_IDEAL)
+        for im, m in enumerate(MODS):
+            _curva(ax, NB, 1 - d['F'][im, iN, jg], d['erro'][im, iN, jg], ESTILO[m], c)
+    ax.set_xscale('log'); ax.set_yscale('log')
+    ax.set_xlabel(XLABEL); ax.set_ylabel(YLABEL_INF)
+    _eixo_T(ax).set_xlabel(XLABEL_T)
+    _legendas(ax, NS, MODS)
     if MOSTRAR_TITULO:
-        fig.suptitle(_titulo(d), fontsize=TITULO_FS)
+        ax.set_title(_titulo(d, g), fontsize=TITULO_FS)
     fig.tight_layout()
     return fig
 
 
-def fig2(plt, d):
+def fig2(plt, d, jg):
+    """sigma_max / sigma_max^ideal x nbar para g = GS[jg] (um painel)."""
     MODS = [str(m) for m in d['MODELOS']]
-    NS, GS, NB = d['NS'], d['GS'], d['NBARS']
-    fig, axs = plt.subplots(1, len(GS), figsize=(LARG_COL * len(GS), ALT_LINHA + 0.4), squeeze=False)
-    for jg, g in enumerate(GS):
-        a = axs[0, jg]
-        for iN, (N, c) in enumerate(zip(NS, CORES)):
-            for im, m in enumerate(MODS):
-                y = d['sig'][im, iN, jg] / d['sig0'][iN]
-                a.plot(NB, y, color=c, **ESTILO[m])
-                b = d['borda'][im, iN, jg] > 0           # otimo na borda da grade: marca com x
-                if b.any():
-                    a.plot(NB[b], y[b], 'x', color=c, ms=4)
-        a.axhline(1, color='k', **ESTILO_IDEAL)
-        a.set_xscale('log'); a.set_yscale('log')
-        a.set_title(fr'$g={_pot10(float(g))}\gamma$', fontsize=TITULO_FS)
-        _eixo_T(a).set_xlabel(XLABEL_T)
-        a.set_xlabel(XLABEL)
-        if jg == 0:
-            a.set_ylabel(YLABEL_SIG)
-    _legendas(axs[0, 0], NS, MODS)
+    NS, g, NB = d['NS'], float(d['GS'][jg]), d['NBARS']
+    fig, ax = plt.subplots(figsize=FIGSIZE)
+    for iN, (N, c) in enumerate(zip(NS, CORES)):
+        for im, m in enumerate(MODS):
+            y = d['sig'][im, iN, jg] / d['sig0'][iN]
+            ax.plot(NB, y, color=c, **ESTILO[m])
+            b = d['borda'][im, iN, jg] > 0               # otimo na borda da grade: marca com x
+            if b.any():
+                ax.plot(NB[b], y[b], 'x', color=c, ms=4)
+    ax.axhline(1, color='k', **ESTILO_IDEAL)
+    ax.set_xscale('log'); ax.set_yscale('log')
+    ax.set_xlabel(XLABEL); ax.set_ylabel(YLABEL_SIG)
+    _eixo_T(ax).set_xlabel(XLABEL_T)
+    _legendas(ax, NS, MODS)
+    if MOSTRAR_TITULO:
+        ax.set_title(fr'$g={_pot10(g)}\gamma$', fontsize=TITULO_FS)
     fig.tight_layout()
     return fig
 
@@ -203,7 +200,14 @@ if __name__ == '__main__':
         sys.exit(f"{DADOS} nao existe: rode antes  python calcular_infidelidade_temperatura.py")
     d = dict(np.load(DADOS))
     plt = _plt(a.show)
-    for k in a.figs:
-        _salvar(FIGS[k](plt, d), ARQUIVOS[k])
+    GS = [float(g) for g in d['GS']]
+    alvo = GS if G_PLOT is None else G_PLOT
+    for g in alvo:
+        jg = int(np.argmin(np.abs(np.log(np.array(GS) / g))))
+        if not np.isclose(GS[jg], g, rtol=1e-6):
+            print(f"g = {g:g} nao esta nos dados (g calculados: {GS}); pulando")
+            continue
+        for k in a.figs:
+            _salvar(FIGS[k](plt, d, jg), f'{ARQUIVOS[k]}_{_tag_g(GS[jg])}')
     if a.show:
         plt.show()
