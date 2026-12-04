@@ -26,6 +26,28 @@ ESTILO_CHI0 = dict(po.ESTILO_CURVA, fmt='o--')                     # chi = 0
 ESTILO_AJUSTE = dict(po.ESTILO_AJUSTE, fmt=':')                    # pontilhado: tracejado e chi = 0
 LEGENDA = dict(fontsize=8, loc='lower center', bbox_to_anchor=(0.5, 1.0), ncol=4)   # acima do grafico
 
+# Curva que liga os primeiros pontos em que CZ e chi = 0 coincidem, um por kappa (None: nao desenha)
+TOL_COINC = 0.05                                                   # coincidem se |CZ/(chi = 0) - 1| <= TOL_COINC
+ESTILO_COINC = dict(fmt='o--', color='gray', ms=3.5, lw=1.1, zorder=5)      # circulos preenchidos
+
+
+def pontos_coincidencia(d):
+    """(kappa, N, 1-F da CZ) no primeiro N calculado em que as curvas CZ e chi = 0 do mesmo kappa coincidem
+    a menos de TOL_COINC e continuam coincidindo ate o ultimo N."""
+    out = []
+    for kf in po.KAPS_FIXOS:
+        j = int(np.argmin(abs(d['KAPS'] - kf)))
+        cz = 1 - d['F_grade'][:, j]
+        fora = np.where(abs(cz / d['inf_chi0'][:, j] - 1) > TOL_COINC)[0]
+        i = fora[-1] + 1 if fora.size else 0
+        if i == len(cz):
+            print(f"kappa={d['KAPS'][j]:g}: as curvas nao coincidem a {100 * TOL_COINC:g}% ate N={d['NS'][-1]}")
+            continue
+        print(f"kappa={d['KAPS'][j]:g}: curvas coincidem a {100 * TOL_COINC:g}% a partir de N={d['NS'][i]} "
+              f"(1-F={cz[i]:.2e})")
+        out.append((d['KAPS'][j], d['NS'][i], cz[i]))
+    return np.array(out).reshape(-1, 3)
+
 
 def figura_cz(plt, d):
     fig = po.fig1(plt, d)
@@ -46,13 +68,20 @@ def figura_chi0(plt, d):
         j = int(np.argmin(abs(K - kf)))
         po._plot(ax, NS, 1 - d['F_grade'][:, j], ESTILO_CZ, color=cor, label=po._rot_k(K[j]))
         po._plot(ax, NS, d['inf_chi0'][:, j], ESTILO_CHI0, color=cor)
+    coinc = np.empty((0, 3)) if TOL_COINC is None else pontos_coincidencia(d)
+    if len(coinc):
+        e = dict(ESTILO_COINC)
+        linha, = ax.loglog(coinc[:, 1], coinc[:, 2], e.pop('fmt'), **e)
     ax.set_xlabel(po.XLABEL_N)
     ax.set_ylabel(r'Infidelidade ($1-\bar F$)')      # sem "max": em chi = 0 sigma nao e otimizado
     if MOSTRAR_LEGENDA:
         alcas, _ = ax.get_legend_handles_labels()
-        alcas += [Line2D([], [], color='gray', ls='-', lw=1, label=r'$\chi\to\infty$ (CZ)'),
-                  Line2D([], [], color='gray', ls='--', lw=1, label=r'$\chi=0$ (identidade)')]
-        ax.legend(handles=alcas, **LEGENDA)
+        alcas += [Line2D([], [], color='black', ls='-', lw=1, label=r'$\chi\to\infty$ (CZ)'),
+                  Line2D([], [], color='black', ls='--', lw=1, label=r'$\chi=0$ (identidade)')]
+        leg = ax.legend(handles=alcas, **LEGENDA)
+        if len(coinc):                               # legenda propria, dentro do grafico
+            ax.add_artist(leg)
+            ax.legend([linha], [fr'CZ e $\chi=0$ coincidem ({100 * TOL_COINC:g}%)'], fontsize=8, loc='upper right')
     return fig
 
 
